@@ -47,6 +47,11 @@ const UI_TRANSLATIONS = {
         "Open Folder": "Abrir pasta",
         "New File...": "Novo arquivo...",
         "New Folder...": "Nova pasta...",
+        "Open Live Preview to the Side": "Abrir preview ao vivo ao lado",
+        "Open Browser Tab": "Abrir aba de navegador",
+        "Show File Dependencies": "Ver dependências do arquivo",
+        "Drag to move into a new window": "Arraste para abrir em uma nova janela",
+        "Move into New Window": "Abrir em nova janela",
         "Refresh Explorer": "Atualizar explorador",
         "Collapse Folders in Explorer": "Recolher pastas",
         "Opening a folder will close all currently open editors. To keep them open, add a folder instead.": "Abrir uma pasta fechará os editores abertos. Para mantê-los, adicione outra pasta.",
@@ -1112,6 +1117,8 @@ const isDirty = t => !!t.model && t.model.getAlternativeVersionId() !== t.savedV
 
 function watchModel(tab) {
     tab.model.onDidChangeContent(() => {
+        PreviewUI.changed(tab);
+        DepsUI.changed();
         renderTabs();
         if (settings.autoSave === "afterDelay" && tab.path) scheduleAutoSave(tab);
     });
@@ -1131,10 +1138,14 @@ async function openFile(p, {activate: activate = true, line: line, col: col, len
         };
         S.tabs.push(tab);
     }
+    if (!tab && BinaryView.handles(p)) tab = BinaryView.open(p);
+    let data = null;
     if (!tab) {
-        const data = await guard(() => api.fs.readFile(p));
+        data = await guard(() => api.fs.readFile(p));
         if (!data) return;
-        if (data.binary) return toast(`The file '${P.basename(p)}' is not displayed in the text editor because it is either binary or uses an unsupported text encoding.`, true);
+        if (data.binary) tab = BinaryView.open(p);
+    }
+    if (!tab) {
         const uri = monaco.Uri.file(p);
         const model = monaco.editor.getModel(uri) || monaco.editor.createModel(data.content, FileIcons.language(p), uri);
         model.updateOptions({
@@ -1788,6 +1799,8 @@ function activateTab(id, {focus: focus = true} = {}) {
     if (tab?.path) rememberFile(tab.path);
     if (tab?.path) selectNode(tab.path);
     renderMedia(tab);
+    PreviewUI.activate(tab);
+    DepsUI.activate(tab);
     $("#welcome").classList.toggle("hidden", !!tab || !showWelcomePage);
     $("#watermark").classList.toggle("hidden", !!tab || showWelcomePage);
     renderTabs();
@@ -1805,7 +1818,7 @@ function renderTabs() {
         const e = el("div", "tab" + (t.id === S.active ? " active" : "") + (isDirty(t) ? " dirty" : ""));
         e.title = t.path || t.title;
         e.draggable = true;
-        e.append(t.kind === "extension" ? ExtUI.tabIcon() : FileIcons.icon(t.title, false), el("span", "title" + (t.kind === "extension" ? " italic" : ""), t.title));
+        e.append(t.kind === "extension" ? ExtUI.tabIcon() : t.kind === "browser" ? el("i", "codicon codicon-globe") : FileIcons.icon(t.title, false), el("span", "title" + (t.kind === "extension" ? " italic" : ""), t.title));
         if (t.path && S.tabs.some(o => o !== t && o.title === t.title)) e.append(el("span", "tab-desc", P.basename(P.dirname(t.path))));
         const close = el("span", "close");
         const ci = el("i", `codicon codicon-${isDirty(t) ? "circle-filled" : "close"}`);
@@ -1854,6 +1867,14 @@ function renderTabs() {
                 kb: "Shift+Alt+R",
                 disabled: !t.path,
                 run: () => api.reveal(t.path)
+            }, {
+                label: "Show File Dependencies",
+                disabled: !t.path,
+                run: () => DepsUI.showFor(t.path)
+            }, {
+                label: "Open in Binary / Hex Viewer",
+                disabled: !t.path || t.kind === "binary",
+                run: () => activateTab(BinaryView.open(t.path).id)
             } ], ev.clientX, ev.clientY);
         };
         e.ondragstart = () => dragTabId = t.id;
@@ -1886,7 +1907,8 @@ function renderBreadcrumbs() {
     const t = currentTab();
     const bc = $("#breadcrumbs");
     bc.replaceChildren();
-    if (!t || t.kind === "extension") return;
+    bc.classList.toggle("empty", t?.kind === "browser");
+    if (!t || t.kind === "extension" || t.kind === "browser") return;
     const parts = (t.path ? rel(t.path) : t.title).split(/[\\/]/);
     parts.forEach((part, i) => {
         if (i) bc.append(el("i", "codicon codicon-chevron-right sep"));
@@ -1917,9 +1939,11 @@ function renderBreadcrumbs() {
         const label = el("span", "bc-preview", {
             image: "Image Preview",
             video: "Video Preview",
-            audio: "Audio Preview"
+            audio: "Audio Preview",
+            binary: "Binary Viewer"
         }[t.kind]);
         if (t.kind === "image") label.id = "bc-zoom";
+        if (t.bcLabel) label.textContent = t.bcLabel;
         bc.append(label);
     }
 }
@@ -1947,8 +1971,9 @@ function stopMedia(t) {
 
 function renderMedia(tab) {
     const view = $("#media-view");
-    view.classList.toggle("hidden", !tab?.kind);
-    if (!tab?.kind) return view.replaceChildren();
+    view.classList.toggle("hidden", !tab?.kind || tab.kind === "browser");
+    if (!tab?.kind || tab.kind === "browser") return view.replaceChildren();
+    if (tab.kind === "binary") return BinaryView.render(view, tab);
     if (tab.kind === "extension") return ExtUI.renderPage(view, tab);
     const url = fileUrl(tab.path);
     if (tab.kind === "image") {
@@ -2027,7 +2052,12 @@ async function closeTab(id, force = false) {
         S.active = null;
         activateTab(next ? next.id : null);
     } else renderTabs();
-    if (t.kind) stopMedia(t);
+    if (t.kind) {
+        stopMedia(t);
+        // stopMedia clears the shared view, so draw the tab that is now active again.
+        renderMedia(currentTab());
+    }
+    PreviewUI.disposeTab(t);
     t.model?.dispose();
     return true;
 }
@@ -2171,6 +2201,8 @@ function updateStatus() {
 api.fs.onChanged(async paths => {
     if (!S.root) return;
     for (const p of paths) invalidate(p);
+    PreviewUI.filesChanged(paths);
+    DepsUI.changed();
     await renderTree();
     for (const t of S.tabs) {
         if (!t.path || t.kind || !paths.includes(t.path) || isDirty(t)) continue;
@@ -2487,10 +2519,8 @@ async function newTerminal(cwd, profile) {
             xterm.clearSelection();
             return false;
         }
-        if (e.ctrlKey && e.key === "v") {
-            navigator.clipboard.readText().then(t => api.term.write(id, t));
-            return false;
-        }
+        // Let the native paste event reach xterm; writing the clipboard here as well pasted everything twice.
+        if (e.ctrlKey && e.key.toLowerCase() === "v") return false;
         return true;
     });
     const term = {
@@ -4545,6 +4575,18 @@ const COMMANDS = [ {
     kb: "F11",
     run: () => api.window.action("fullscreen")
 }, {
+    id: "preview.live",
+    label: "View: Toggle Live Preview to the Side",
+    run: () => PreviewUI.toggle()
+}, {
+    id: "preview.browser",
+    label: "View: Open Browser Tab",
+    run: () => PreviewUI.openBrowserTab()
+}, {
+    id: "view.deps",
+    label: "View: Toggle File Dependencies",
+    run: () => DepsUI.toggle()
+}, {
     id: "help.welcome",
     label: "Help: Welcome",
     run: () => {
@@ -4553,6 +4595,7 @@ const COMMANDS = [ {
         S.active = null;
         editor.setModel(null);
         renderMedia(null);
+        PreviewUI.activate(null);
         $("#welcome").classList.remove("hidden");
         $("#watermark").classList.add("hidden");
         renderTabs();
@@ -4823,6 +4866,7 @@ async function start() {
     });
     registerHTMLBoilerplateCompletion();
     registerLanguageCompletions();
+    registerBoilerplates();
     enableAutoCloseTags(editor);
     editor.onDidChangeCursorPosition(updateStatus);
     editor.onDidChangeCursorSelection(updateStatus);
@@ -4863,6 +4907,13 @@ async function start() {
     $("#tb-toggle-sidebar").onclick = () => runCommand("view.toggleSidebar");
     $("#tb-toggle-panel").onclick = () => runCommand("view.togglePanel");
     $("#btn-run").onclick = () => runCommand("terminal.runFile");
+    $("#tabs").addEventListener("wheel", e => {
+        if (!e.deltaY) return;
+        e.preventDefault();
+        e.currentTarget.scrollLeft += e.deltaY;
+    }, {
+        passive: false
+    });
     $("#btn-editor-more").onclick = e => {
         const r = e.currentTarget.getBoundingClientRect();
         openMenu([ {
@@ -4993,6 +5044,8 @@ async function start() {
     if (st.layout?.sidebar) $("#sidebar").style.width = st.layout.sidebar + "px";
     if (st.layout?.panel) $("#panel").style.height = st.layout.panel + "px";
     if (st.layout?.problems) $("#problems-pane").style.width = st.layout.problems + "px";
+    PreviewUI.init(st.liveWidth);
+    DepsUI.init(st.depsWidth);
     await ExtUI.init();
     applySettings();
     await renderWelcome();

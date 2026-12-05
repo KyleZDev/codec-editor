@@ -70,7 +70,22 @@ contextBridge.exposeInMainWorld("api", {
     },
     reveal: invoke("shell:reveal"),
     preview: {
-        open: invoke("preview:open")
+        open: invoke("preview:open"),
+        live: invoke("preview:live"),
+        override: invoke("preview:override"),
+        external: invoke("preview:external"),
+        popout: invoke("preview:popout"),
+        popoutSend: invoke("preview:popoutSend"),
+        onDock: on("preview:dock"),
+        onPopoutClosed: on("preview:popoutClosed")
+    },
+    deps: {
+        analyze: invoke("deps:analyze")
+    },
+    inspect: {
+        file: invoke("inspect:file"),
+        bytes: invoke("inspect:bytes"),
+        openExternal: invoke("inspect:openExternal")
     },
     settings: {
         get: invoke("settings:get"),

@@ -6,89 +6,7 @@ const fs = require("node:fs");
 
 const fsp = require("node:fs/promises");
 
-const http = require("node:http");
-
 const os = require("node:os");
-
-let previewServer = null;
-
-let previewRoot = null;
-
-let previewPort = null;
-
-async function openProjectPreview(root, file, openInBrowser = true) {
-    root = path.resolve(root);
-    file = path.resolve(file);
-    const relativeFile = path.relative(root, file);
-    if (!relativeFile || relativeFile.startsWith(`..${path.sep}`) || relativeFile === ".." || path.isAbsolute(relativeFile)) {
-        throw new Error("The HTML file must be inside the open project folder.");
-    }
-    if (!(await fsp.stat(file)).isFile()) throw new Error("The selected preview file is not a regular file.");
-    if (!previewServer?.listening || previewRoot !== root) {
-        if (previewServer?.listening) await new Promise(resolve => previewServer.close(resolve));
-        const mime = {
-            ".avif": "image/avif",
-            ".css": "text/css; charset=utf-8",
-            ".gif": "image/gif",
-            ".htm": "text/html; charset=utf-8",
-            ".html": "text/html; charset=utf-8",
-            ".ico": "image/x-icon",
-            ".jpeg": "image/jpeg",
-            ".jpg": "image/jpeg",
-            ".js": "text/javascript; charset=utf-8",
-            ".json": "application/json; charset=utf-8",
-            ".mjs": "text/javascript; charset=utf-8",
-            ".png": "image/png",
-            ".svg": "image/svg+xml",
-            ".txt": "text/plain; charset=utf-8",
-            ".wasm": "application/wasm",
-            ".webp": "image/webp",
-            ".woff": "font/woff",
-            ".woff2": "font/woff2"
-        };
-        previewServer = http.createServer(async (req, res) => {
-            try {
-                if (req.method !== "GET" && req.method !== "HEAD") {
-                    res.writeHead(405, {
-                        Allow: "GET, HEAD"
-                    }).end();
-                    return;
-                }
-                const pathname = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
-                let target = path.resolve(root, `.${pathname}`);
-                if (target !== root && !target.startsWith(root + path.sep)) {
-                    res.writeHead(403).end("Forbidden");
-                    return;
-                }
-                const info = await fsp.stat(target);
-                if (info.isDirectory()) target = path.join(target, "index.html");
-                const contentInfo = await fsp.stat(target);
-                if (!contentInfo.isFile()) throw new Error("Not a file");
-                res.writeHead(200, {
-                    "Cache-Control": "no-cache",
-                    "Content-Length": contentInfo.size,
-                    "Content-Type": mime[path.extname(target).toLowerCase()] || "application/octet-stream",
-                    "X-Content-Type-Options": "nosniff"
-                });
-                if (req.method === "HEAD") res.end(); else fs.createReadStream(target).pipe(res);
-            } catch {
-                if (!res.headersSent) res.writeHead(404, {
-                    "Cache-Control": "no-cache"
-                }).end("Not found"); else res.destroy();
-            }
-        });
-        await new Promise((resolve, reject) => {
-            previewServer.once("error", reject);
-            previewServer.listen(0, "127.0.0.1", resolve);
-        });
-        previewRoot = root;
-        previewPort = previewServer.address().port;
-    }
-    const encodedPath = relativeFile.split(path.sep).map(encodeURIComponent).join("/");
-    const url = `http://127.0.0.1:${previewPort}/${encodedPath}`;
-    if (openInBrowser) await shell.openExternal(url);
-    return url;
-}
 
 let pty = null;
 
@@ -219,7 +137,8 @@ function createWindow(target, {fresh: fresh = false} = {}) {
             preload: path.join(__dirname, "preload.js"),
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false
+            sandbox: false,
+            webviewTag: true
         }
     });
     win = w;
@@ -270,7 +189,7 @@ function createWindow(target, {fresh: fresh = false} = {}) {
         }
         watchers.get(wcId)?.close();
         watchers.delete(wcId);
-        if (win === w) win = BrowserWindow.getAllWindows()[0] || null;
+        if (win === w) win = BrowserWindow.getAllWindows().find(x => x !== w && !x.isPreviewPopout) || null;
     });
     w.webContents.setWindowOpenHandler(({url: url}) => {
         shell.openExternal(url);
@@ -377,7 +296,11 @@ ipcMain.handle("dialog:saveFile", async (e, defaultPath) => {
 
 ipcMain.handle("shell:reveal", (_e, p) => shell.showItemInFolder(p));
 
-ipcMain.handle("preview:open", (_e, root, file, openInBrowser) => openProjectPreview(root, file, openInBrowser));
+require("./preview").register();
+
+require("./inspect").register(ipcMain);
+
+require("./deps").register(ipcMain);
 
 ipcMain.handle("settings:get", () => readJson(SETTINGS_FILE, DEFAULT_SETTINGS));
 
@@ -429,8 +352,20 @@ ipcMain.handle("fs:readDir", async (_e, dir) => {
 });
 
 ipcMain.handle("fs:readFile", async (_e, p) => {
+    const handle = await fsp.open(p, "r");
+    try {
+        const sample = Buffer.alloc(8e3);
+        const {bytesRead} = await handle.read(sample, 0, sample.length, 0);
+        if (sample.subarray(0, bytesRead).includes(0)) return {
+            content: "",
+            binary: true,
+            size: (await handle.stat()).size
+        };
+    } finally {
+        await handle.close();
+    }
     const buf = await fsp.readFile(p);
-    const binary = buf.subarray(0, 8e3).includes(0);
+    const binary = false;
     return {
         content: binary ? "" : buf.toString("utf8"),
         binary: binary,
@@ -785,7 +720,6 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
     discord.disconnect();
-    previewServer?.close();
 });
 
 app.on("window-all-closed", () => {

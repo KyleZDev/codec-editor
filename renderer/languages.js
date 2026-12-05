@@ -132,6 +132,39 @@ window.registerExtraLanguages = monaco => {
             } ]
         }
     });
+    add("apacheconf", [ "Apache Config", "htaccess" ], [ ".htaccess" ], {
+        comments: {
+            lineComment: "#"
+        },
+        brackets: [ [ "<", ">" ], [ "(", ")" ], [ "[", "]" ] ],
+        autoClosingPairs: pairs,
+        surroundingPairs: pairs
+    }, {
+        ignoreCase: true,
+        tokenizer: {
+            root: [ [ /^\s*#.*$/, "comment" ], [ /<\/?[A-Za-z]+/, "tag" ], [ />/, "tag" ], [ /^\s*[A-Za-z]\w*/, "keyword" ], [ /"([^"\\]|\\.)*"/, "string" ], [ /%\{[^}]*\}/, "variable" ], [ /\$\d/, "variable" ], [ /\[[^\]]*\]/, "type" ], [ /\b(on|off|all|none|granted|denied)\b/, "type" ], [ /\b\d+\b/, "number" ] ]
+        }
+    });
+    add("ink", [ "Ink", "ink" ], [ ".ink" ], {
+        comments: {
+            lineComment: "//",
+            blockComment: [ "/*", "*/" ]
+        },
+        brackets: brackets,
+        autoClosingPairs: pairs,
+        surroundingPairs: pairs
+    }, {
+        tokenizer: {
+            root: [ [ /\/\/.*$/, "comment" ], [ /\/\*/, {
+                token: "comment",
+                next: "@comment"
+            } ], [ /^\s*={2,}.*$/, "type.identifier" ], [ /^\s*=\s*\w+/, "type.identifier" ], [ /^\s*(VAR|CONST|LIST|INCLUDE|EXTERNAL)\b/, "keyword" ], [ /^\s*[*+](\s*[*+])*/, "keyword" ], [ /^\s*-(?!>)(\s*-(?!>))*/, "keyword" ], [ /^\s*~.*$/, "variable" ], [ /(->|<-)\s*[\w.]*/, "tag" ], [ /<>/, "tag" ], [ /#.*$/, "string" ], [ /[{}\[\]|]/, "delimiter" ] ],
+            comment: [ [ /\*\//, {
+                token: "comment",
+                next: "@pop"
+            } ], [ /./, "comment" ] ]
+        }
+    });
     add("toml", [ "TOML", "toml" ], [ ".toml" ], {
         comments: {
             lineComment: "#"

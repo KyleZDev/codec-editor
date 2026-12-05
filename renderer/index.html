@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="vscode.css" />
     <link rel="stylesheet" href="extensions.css" />
+    <link rel="stylesheet" href="preview.css" />
   </head>
   <body class="theme-dark">
     <header id="titlebar">
@@ -133,11 +134,15 @@
       <div class="sash" id="sash-sidebar"></div>
 
       <main id="main">
+        <div id="editor-row">
         <div id="editor-group">
           <div id="tabs-container">
             <div id="tabs"></div>
             <div class="editor-actions">
               <button id="btn-run" class="hidden" title="Run File (F5)"><i class="codicon codicon-play"></i></button>
+              <button id="btn-live" title="Open Live Preview to the Side"><i class="codicon codicon-open-preview"></i></button>
+              <button id="btn-browser" title="Open Browser Tab"><i class="codicon codicon-globe"></i></button>
+              <button id="btn-deps" title="Show File Dependencies"><i class="codicon codicon-type-hierarchy"></i></button>
               <button id="btn-editor-more" title="More Actions..."><i class="codicon codicon-ellipsis"></i></button>
             </div>
           </div>
@@ -145,6 +150,7 @@
           <div id="editor-area">
             <div id="editor"></div>
             <div id="media-view" class="hidden"></div>
+            <div id="browser-host" class="off"></div>
             <div id="watermark">
               <div class="wm-inner">
                 <img class="wm-logo" src="logo.png" alt="" draggable="false" />
@@ -186,6 +192,37 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="sash hidden" id="sash-live"></div>
+        <aside id="livepane" class="hidden">
+          <header id="live-header">
+            <div id="live-tab" title="Drag to move into a new window">
+              <i class="codicon codicon-globe"></i>
+              <span id="live-title">Live Preview</span>
+              <button id="live-close" title="Close"><i class="codicon codicon-close"></i></button>
+            </div>
+            <div class="actions">
+              <button class="hbtn" id="live-popout" title="Move into New Window"><i class="codicon codicon-multiple-windows"></i></button>
+              <button class="hbtn" id="live-lock"><i class="codicon codicon-unlock"></i></button>
+            </div>
+          </header>
+          <div id="live-body"></div>
+        </aside>
+        <div class="sash hidden" id="sash-deps"></div>
+        <aside id="deppane" class="hidden">
+          <header id="dep-header">
+            <div id="dep-heading">
+              <i class="codicon codicon-type-hierarchy"></i>
+              <span id="dep-title">Dependencies</span>
+              <button id="dep-close" title="Close"><i class="codicon codicon-close"></i></button>
+            </div>
+            <div class="actions">
+              <button class="hbtn" id="dep-refresh" title="Refresh"><i class="codicon codicon-refresh"></i></button>
+            </div>
+          </header>
+          <div id="dep-body"></div>
+        </aside>
         </div>
 
         <div class="sash horizontal hidden" id="sash-panel"></div>
@@ -304,6 +341,11 @@
     <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
     <script src="icons.js"></script>
     <script src="languages.js"></script>
+    <script src="boilerplates.js"></script>
+    <script src="browser-view.js"></script>
+    <script src="preview-ui.js"></script>
+    <script src="binary-view.js"></script>
+    <script src="deps-ui.js"></script>
     <script src="app.js"></script>
     <script src="extensions-ui.js"></script>
   </body>

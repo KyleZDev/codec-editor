@@ -1,6 +1,6 @@
 {
   "name": "codec",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Codec - Code Editor",
   "main": "main.js",
   "scripts": {
@@ -45,6 +45,13 @@
     "files": [
       "main.js",
       "preload.js",
+      "preload-popout.js",
+      "preview.js",
+      "inspect.js",
+      "formats.js",
+      "decoders.js",
+      "deps.js",
+      "pictures.js",
       "discord.js",
       "extensions.js",
       "renderer/**/*",
